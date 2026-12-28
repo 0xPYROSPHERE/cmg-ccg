@@ -1,0 +1,235 @@
+<!DOCTYPE html>
+<html lang="en-us">
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="Content-Type" content="text/html; charset=utf-8">
+    <title>Wave Dash</title>
+    <base href="https://cdn.jsdelivr.net/gh/0xPYROSPHERE/cmg-ccg@main/wavedash/">
+    <link rel="shortcut icon" href="TemplateData/favicon.ico">
+    <link rel="stylesheet" href="TemplateData/style.css">
+    <link rel="manifest" href="manifest.webmanifest">
+
+    <script src="https://ajax.googleapis.com/ajax/libs/jquery/3.6.3/jquery.min.js"></script>
+    <script>
+        window.fileMergerConfig = {
+            files: [
+                {name: "wave-dash_cm_4_0.data.unityweb", parts: 2}
+            ],
+            basePath: "Build/",
+            debug: true
+        }
+    </script>
+    <script src="https://cdn.jsdelivr.net/gh/bubbls/UGS-Assets@ac5cdfc0042aca584e72619375b4aca948a9243c/merge.js"></script>
+    <style>
+      /* MOBILE: the game runs inside #mobile-wrap > #Frame (game.html), which is rotated to
+         landscape when the phone is held upright. DESKTOP: Unity runs directly on this page. */
+      #mobile-wrap { display: none; position: fixed; inset: 0; background: #000; overflow: hidden; }
+      #Frame { border: 0; position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: #000; }
+    </style>
+</head>
+  <body>
+    <!-- MOBILE MODE: the game page in a frame that we can rotate (rotating the canvas itself would break touch input) -->
+    <div id="mobile-wrap">
+      <iframe id="Frame" src="about:blank" allow="autoplay; fullscreen; gamepad"></iframe>
+    </div>
+
+    <div id="unity-container">
+      <canvas id="unity-canvas" width=800 height=600 tabindex="-1"></canvas>
+      <div id="unity-loading-bar">
+        <div id="unity-logo"></div>
+        <div id="unity-progress-bar-empty">
+          <div id="unity-progress-bar-full"></div>
+        </div>
+      </div>
+      <div id="unity-warning"> </div>
+    </div>
+    <script>
+      window.addEventListener("load", function () {
+        if ("serviceWorker" in navigator) {
+          navigator.serviceWorker.register("ServiceWorker.js");
+        }
+      });
+
+      var container = document.querySelector("#unity-container");
+      var canvas = document.querySelector("#unity-canvas");
+      var loadingBar = document.querySelector("#unity-loading-bar");
+      var progressBarFull = document.querySelector("#unity-progress-bar-full");
+      var warningBanner = document.querySelector("#unity-warning");
+      var gameInstance;            // desktop: Unity on this page
+      var frame = null;            // mobile: Unity inside game.html
+
+      // The game instance, wherever it runs (this page or the mobile frame)
+      function getGameInstance() {
+        if (gameInstance) return gameInstance;
+        try { return frame && frame.contentWindow ? frame.contentWindow.gameInstance : null; } catch (e) { return null; }
+      }
+      function sendToGame(method) {
+        var gi = getGameInstance();
+        if (gi) gi.SendMessage("Coolmath Games", method);
+      }
+
+      // Shows a temporary message banner/ribbon for a few seconds, or
+      // a permanent error message on top of the canvas if type=='error'.
+      // If type=='warning', a yellow highlight color is used.
+      // Modify or remove this function to customize the visually presented
+      // way that non-critical warnings and error messages are presented to the
+      // user.
+      function unityShowBanner(msg, type) {
+        function updateBannerVisibility() {
+          warningBanner.style.display = warningBanner.children.length ? 'block' : 'none';
+        }
+        var div = document.createElement('div');
+        div.innerHTML = msg;
+        warningBanner.appendChild(div);
+        if (type == 'error') div.style = 'background: red; padding: 10px;';
+        else {
+          if (type == 'warning') div.style = 'background: yellow; padding: 10px;';
+          setTimeout(function() {
+            warningBanner.removeChild(div);
+            updateBannerVisibility();
+          }, 5000);
+        }
+        updateBannerVisibility();
+      }
+
+      var buildUrl = "Build";
+      var loaderUrl = buildUrl + "/wave-dash_cm_4_0.loader.js";
+      var config = {
+        dataUrl: buildUrl + "/wave-dash_cm_4_0.data.unityweb",
+        frameworkUrl: buildUrl + "/wave-dash_cm_4_0.framework.js.unityweb",
+        codeUrl: buildUrl + "/wave-dash_cm_4_0.wasm.unityweb",
+        streamingAssetsUrl: "StreamingAssets",
+        companyName: "Wave Dash",
+        productName: "Wave Dash",
+        productVersion: "3.9",
+        showBanner: unityShowBanner,
+      };
+      window.UNITY_CONFIG = config;   // game.html (mobile) loads Unity with this same config
+      window.UNITY_LOADER_URL = loaderUrl;
+
+      // The page the game is embedded in (Coolmath's), for the game's site lock. Inside the mobile
+      // frame window.top is cross-origin, so game.html reads this from its parent instead.
+      window.__CM_TOP_URL = (function () {
+        try { return window.top.location.href; } catch (e) { return document.referrer || window.location.href; }
+      })();
+
+      // By default Unity keeps WebGL canvas render target size matched with
+      // the DOM size of the canvas element (scaled by window.devicePixelRatio)
+      // Set this to false if you want to decouple this synchronization from
+      // happening inside the engine, and you would instead like to size up
+      // the canvas DOM size and WebGL render target sizes yourself.
+      // config.matchWebGLToCanvasSize = false;
+
+      var isMobileUA = /iPhone|iPad|iPod|Android/i.test(navigator.userAgent);
+      var isMobile = isMobileUA || (('ontouchstart' in window) && Math.max(window.innerWidth, window.innerHeight) <= 1024);
+
+      if (isMobile) {
+        // Mobile device style: fill the whole browser client area with the game canvas:
+        var meta = document.createElement('meta');
+        meta.name = 'viewport';
+        meta.content = 'width=device-width, height=device-height, initial-scale=1.0, user-scalable=no, shrink-to-fit=yes';
+        document.getElementsByTagName('head')[0].appendChild(meta);
+
+        // ===== MOBILE: game.html inside a frame, forced to LANDSCAPE =====
+        container.style.display = "none";
+        var mobileWrap = document.getElementById("mobile-wrap");
+        mobileWrap.style.display = "block";
+        frame = document.getElementById("Frame");
+
+        // Orientation engine (same approach as WebglScreen): when the phone is held upright the
+        // frame is rotated 90 degrees and sized to the swapped viewport, so the game is landscape
+        // and the browser maps touches into the rotated frame for us.
+        var WANT_LANDSCAPE = true;
+        var lastRotated = null;
+
+        // Is the DEVICE held upright? Asked of the device itself, not of this frame's size: inside
+        // the Coolmath app / their page the frame's own width and height can be stale at first and
+        // change with the host layout, which made the game rotate the wrong way on iPad.
+        //   1. screen.orientation (iOS/iPadOS 16.4+, Android)  2. window.orientation (older iOS)
+        //   3. the viewport shape, as a last resort
+        function deviceIsPortrait() {
+          try {
+            if (screen.orientation && typeof screen.orientation.type === "string")
+              return screen.orientation.type.indexOf("portrait") === 0;
+          } catch (e) {}
+          if (typeof window.orientation === "number") return (window.orientation % 180) === 0;
+          return window.innerHeight > window.innerWidth;
+        }
+        function viewportIsPortrait() { return window.innerHeight > window.innerWidth; }
+
+        // Rotate only when the device is upright AND this frame is taller than wide (a landscape
+        // box on an upright device, e.g. a desktop-style embed, must not be rotated).
+        function rotScreen(force) {
+          var rotate = WANT_LANDSCAPE && deviceIsPortrait() && viewportIsPortrait();
+          if (!force && rotate === lastRotated) return;   // nothing changed: leave the frame alone
+          lastRotated = rotate;
+          var s = frame.style;
+          if (rotate) {
+            s.transformOrigin = "top left";
+            s.transform = "rotate(90deg) translateY(-100vw)";
+            s.width = "100vh"; s.height = "100vw";          // fallback units
+            s.width = "100dvh"; s.height = "100dvw";        // exact on browsers that know dvh/dvw
+          } else {
+            s.transform = ""; s.transformOrigin = "";
+            s.width = "100%"; s.height = "100%";
+          }
+        }
+        // settle the first decision once the host has laid the frame out, then follow changes
+        var rotTimer = null;
+        function scheduleRot() { clearTimeout(rotTimer); rotTimer = setTimeout(function () { rotScreen(false); }, 150); }
+        window.addEventListener("resize", scheduleRot, false);
+        window.addEventListener("orientationchange", scheduleRot, false);
+        try { if (screen.orientation && screen.orientation.addEventListener) screen.orientation.addEventListener("change", scheduleRot); } catch (e) {}
+        window.addEventListener("load", scheduleRot, false);
+        setTimeout(function () { rotScreen(false); }, 400);
+        setTimeout(function () { rotScreen(false); }, 1200);
+        rotScreen(true);
+        frame.src = "game.html";
+
+        // Game -> Coolmath: the game posts its events (start / replay / redirect) to its parent, which
+        // is this page inside the frame setup; pass them on to Coolmath's page.
+        window.addEventListener("message", function (e) {
+          if (!frame || e.source !== frame.contentWindow || !e.data) return;
+          if (e.data.cm_game_event || e.data.redirect_to) {
+            try { window.parent.postMessage(e.data, "*"); } catch (_) {}
+          }
+        });
+      } else {
+        // ===== DESKTOP: run Unity directly on this page =====
+        loadingBar.style.display = "block";
+
+        var script = document.createElement("script");
+        script.src = loaderUrl;
+        script.onload = () => {
+            createUnityInstance(canvas, config, (progress) => {
+                progressBarFull.style.width = 100 * progress + "%";
+            }).then((unityInstance) => {
+                loadingBar.style.display = "none";
+                gameInstance = unityInstance;
+
+            }).catch((message) => {
+                alert(message);
+            });
+        };
+        document.body.appendChild(script);
+      }
+
+        function triggerAdBreak() {
+            document.dispatchEvent("adBreakStart");
+        }
+
+        // Coolmath ad break starts: the game pauses itself and mutes (ServerManager.cs)
+        document.addEventListener("adBreakStart", () => {
+            console.log("AdBreak Started")
+            sendToGame("OnAdBreakStart");
+            sendToGame("OnAdCompleted");
+        });
+        // To trigger the event Listener adBreakComplete
+        document.addEventListener("adBreakComplete", () => {
+            console.log("adBreak Complete")
+            //TODO: Developer needs to add the logic to resume the game and sound here
+            sendToGame("OnAdCompleted");
+        });
+    </script>
+  </body>
+</html>
